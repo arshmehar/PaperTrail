@@ -7,6 +7,7 @@ The whole agent is one loop:
 It stops when the model answers without asking for a tool, or when we hit max_steps.
 
 Run:  python agent/raw_loop/agent.py "your question"
+      python agent/raw_loop/agent.py --chat     (one conversation, so follow-up questions work)
       python agent/raw_loop/agent.py --check    (tests tool-error handling, no LLM needed)
 """
 
@@ -20,12 +21,24 @@ import arxiv_client
 MODEL = "qwen3:8b"
 
 SYSTEM_PROMPT = """You are a research assistant that answers questions about ML papers using arXiv.
-Rules:
-- Use the tools to find information. Never answer from memory.
-- Cite every paper you mention by its arXiv id.
-- If a search returns papers that don't fit the question, search again with different words.
+
+Evidence rules:
+- Every factual claim must come from a tool result in this conversation. Cite it by arXiv id.
+- Only name a paper as your answer if you fetched ITS OWN abstract with get_paper_abstract.
+  A paper mentioned inside another paper's abstract is a lead, not an answer.
+- What you remember is a lead, not evidence: use it to pick search words (likely title words,
+  method names, related terms), then confirm with the tools.
 - If a tool returns an ERROR, read it and decide what to do next. Never invent the missing result.
-- If the tools can't answer the question, say so."""
+- If the tools can't answer the question, say so and list the searches you tried.
+
+Finding the right paper:
+- Before answering, check that the abstract actually answers the question.
+- If asked who introduced an idea and the abstract treats that idea as existing work
+  (e.g. "methods like X", "X reduces memory but..."), it is a follow-up, not the original. Search again.
+- If an abstract names earlier work (authors, title, year), that is a lead: search for it next,
+  e.g. author surname + method name.
+- To find an original paper, try more specific words, and prefer the earliest paper that proposes the idea.
+- Try at least 3 different searches before saying you couldn't find something."""
 
 
 # ---- Tools: plain Python functions. They return strings because the model can only read text.
@@ -46,7 +59,9 @@ TOOLS = {"search_papers": search_papers, "get_paper_abstract": get_paper_abstrac
 TOOL_SCHEMAS = [
     {"type": "function", "function": {
         "name": "search_papers",
-        "description": "Search arXiv for papers by keywords. Returns a list of papers with arXiv id, "
+        "description": "Search arXiv for papers by keywords (every word must match). Results are ranked by "
+                       "keyword match, not importance, so the paper you want is often not first: if none "
+                       "fit, search again with more specific words. Returns a list of papers with arXiv id, "
                        "title, authors and publish date, but NOT the abstract.",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "Keywords, e.g. 'grouped query attention'"},
@@ -73,18 +88,20 @@ def run_tool(name: str, args: dict) -> str:
         return f"ERROR: {type(e).__name__}: {e}"
 
 
-def run_agent(question: str, max_steps: int = 8, model: str = MODEL) -> dict:
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": question},
-    ]
+def run_agent(question: str, max_steps: int = 8, model: str = MODEL, messages: list | None = None) -> dict:
+    # Pass the previous result's "messages" back in to ask a follow-up: the model then sees the whole
+    # earlier conversation (questions, tool results, answers). Leave it out to start fresh.
+    if messages is None:
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages.append({"role": "user", "content": question})
     tool_calls_made = 0
 
     for step in range(1, max_steps + 1):
         # REASON: the model has no memory between calls. Each call we resend the WHOLE conversation,
         # including every earlier tool result. This list is the agent's entire memory.
-        # think=False skips qwen3's hidden reasoning pass, so each step is faster. Turn it on to compare.
-        response = ollama.chat(model=model, messages=messages, tools=TOOL_SCHEMAS, think=False)
+        # think=True lets qwen3 reason before replying. It's 3-4x slower, but with it off the model answered
+        # from memory and trusted follow-up papers (see LEARNING_LOG 2026-12-06).
+        response = ollama.chat(model=model, messages=messages, tools=TOOL_SCHEMAS, think=True)
         msg = response.message
         # Keep the model's own tool requests in the history too. Without them, the tool results
         # that follow would look like they came from nowhere.
@@ -92,8 +109,10 @@ def run_agent(question: str, max_steps: int = 8, model: str = MODEL) -> dict:
 
         if not msg.tool_calls:
             # Stop condition 1: the model answered instead of asking for another tool.
-            if tool_calls_made == 0:
-                print("WARNING: answered without calling any tool, so this came from the model's memory")
+            # Weakness: if the model only DESCRIBES its next search in text, we still treat that as the answer.
+            # Answering with no tools is fine in a follow-up if earlier tool results are already in the history.
+            if not any(isinstance(m, dict) and m["role"] == "tool" for m in messages):
+                print("WARNING: answered without any tool results, so this came from the model's memory")
             return {"answer": msg.content, "steps": step, "stopped_because": "answered",
                     "tool_calls": tool_calls_made, "messages": messages}
 
@@ -119,9 +138,27 @@ def _check():
     print("ok: every tool failure comes back as a message instead of a crash")
 
 
+def chat():
+    """Ask follow-up questions in one conversation. Empty line or Ctrl-D to quit."""
+    messages = None
+    while True:
+        try:
+            question = input("\nyou> ").strip()
+        except EOFError:
+            break
+        if not question:
+            break
+        result = run_agent(question, messages=messages)
+        messages = result["messages"]  # carry the conversation into the next question
+        print(f"\n[{result['stopped_because']}: {result['steps']} steps, {result['tool_calls']} tool calls]")
+        print(result["answer"])
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check"]:
         _check()
+    elif sys.argv[1:] == ["--chat"]:
+        chat()
     else:
         question = " ".join(sys.argv[1:]) or \
             "Find the paper that introduced grouped-query attention and summarize its abstract."

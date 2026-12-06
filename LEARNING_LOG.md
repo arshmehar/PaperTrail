@@ -22,3 +22,13 @@ One entry per work session, newest at the bottom.
   - When should the agent stop searching? Common topics, rare topics, and things never tried (can't prove a negative).
   - How to scope by context: long-context models only, bio/genomic models vs. language models. Maybe a `domain` field in Finding, and arXiv category filters.
   - Follow-up questions: same loop with kept history vs. a router that starts new research.
+
+## 2026-12-06: Finishing Phase 1 (prompt tuning, thinking mode, chat mode)
+- **Built:** A stronger system prompt (evidence rules, memory as a lead, how to spot follow-up papers, follow leads, at least 3 searches, only cite papers whose own abstract was fetched). A `search_papers` description that warns results are ranked by keyword match. `think=True` as the default. `--chat` mode: `run_agent(..., messages=...)` carries the conversation, so follow-ups work. The "from memory" warning now checks the whole history for tool results.
+- **Key concepts:**
+  - **Prompts steer, they don't enforce.** Four prompt versions never got qwen3:8b to find the original GQA paper (2305.13245). With thinking on, it improved from "cite the wrong paper" to "spot the follow-up and name Ainslie 2023 second-hand", but it never searched on that lead. The lead works when searched by hand: "Ainslie GQA" ranks it first.
+  - **The weak stop condition.** In one run the model wrote "we need to look for..." as text instead of making the tool call. The loop treats any reply without tool calls as the final answer, so the agent stopped mid-thought.
+  - **History is not memory.** In chat mode, "Who wrote it?" was answered with 0 tool calls, correctly, because the abstract was already in `messages`. Answering from the conversation is grounded; answering from training is not.
+  - **Thinking mode:** 3-4x slower (about 25s vs 60-110s per question) but much more honest: it uses tools for the bad id and recognizes follow-up papers.
+- **Decisions and why:** `think=True` as default, because correctness is the point of the project. Stopped prompt tuning after 4 rounds: what's missing is a check in code (e.g. "every cited id must have been fetched"), which is the verifier's job in Phase 4, not a prompt's.
+- **Struggled with / open:** Phase 1 checkpoint questions still to answer. The GQA question is still unsolved on qwen3:8b. Candidates: a code-level citation check (Phase 4), a "you described a search but didn't call it" nudge in the loop, a bigger local model, Haiku for the final evals.
