@@ -1,6 +1,6 @@
 # Next Steps
 
-Updated 2026-12-06 (Phase 1 work done; checkpoint questions left). Tick items off as you go. The full phase plan is in `CLAUDE.md`.
+Updated 2026-12-07 (Phase 2 started). Tick items off as you go. The full phase plan is in `CLAUDE.md`.
 
 ## Now: finish Phase 1 (raw agent loop)
 - [ ] Answer the 3 checkpoint questions (stop condition, error handling, why the whole `messages` list is resent each call).
@@ -8,14 +8,14 @@ Updated 2026-12-06 (Phase 1 work done; checkpoint questions left). Tick items of
 - [x] Fix the wrong-paper answer to "who introduced GQA" (it cited QCQA, 2406.10247, instead of 2305.13245) by changing **only** the system prompt or tool descriptions, not the loop. Write down what worked in `LEARNING_LOG.md`. **Tried 4 prompt versions: better, not solved on qwen3:8b. See the log for 2026-12-06.**
 - [x] Try the "memory is a lead, never evidence" wording in the system prompt and see whether search queries get better.
 - [x] Optional: chat mode (`--chat`). Keep `messages` between questions so follow-ups work. Fix the "answered from memory" warning so it doesn't fire when earlier tool results are already in the history.
-- [ ] Push to GitHub (3 local commits waiting: run `git push` yourself).
+- [x] Push to GitHub.
 
 ## Next: Phase 2 (MCP servers, starting with arXiv)
-- [ ] Claude explains MCP: client vs server, how tools are discovered, how calls travel.
-- [ ] Claude checks the current `mcp` SDK docs and pins the version in `requirements.txt`.
-- [ ] **[I BUILD]** `mcp_servers/arxiv/`: tool definitions, input schemas and descriptions for `search_papers`, `get_paper_metadata`, `get_paper_text`, `get_paper_section`. Reuse `agent/raw_loop/arxiv_client.py`.
+- [x] Claude explains MCP: client vs server, how tools are discovered, how calls travel.
+- [x] Claude checks the current `mcp` SDK docs and pins the version in `requirements.txt`. **Pinned `mcp[cli]==2.3.0`. It's v2: `from mcp.server import MCPServer`, not `FastMCP`.**
+- [ ] **[I BUILD]** `mcp_servers/arxiv/`: tool definitions, input schemas and descriptions for `search_papers`, `get_paper_metadata`, `get_paper_text`, `get_paper_section`. Reuse `mcp_servers/arxiv/arxiv_client.py` (moved here from `agent/raw_loop/`). Start with `search_papers` + `get_paper_metadata`.
 - [ ] Claude writes the PDF-parsing utility (PyMuPDF), which `get_paper_text` / `get_paper_section` need. The parsed text is cached in `data/`.
-- [ ] Add an arXiv category filter (e.g. `q-bio.GN` vs `cs.CL`) to the client, replacing the marked shortcut. Needed for scoping by domain.
+- [x] Add an arXiv category filter (e.g. `q-bio.GN` vs `cs.CL`) to the client, replacing the marked shortcut. Needed for scoping by domain. **Done: `search(..., category="q-bio.GN")`, and each result now lists its `categories`.**
 - [ ] Test with the MCP Inspector, then in Claude Desktop.
 - [ ] Checkpoint questions.
 

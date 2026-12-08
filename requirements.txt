@@ -1,2 +1,5 @@
 # Phase 1: raw agent loop
 ollama==0.6.5
+
+# Phase 2: MCP servers (v2 API: from mcp.server import MCPServer)
+mcp[cli]==2.3.0

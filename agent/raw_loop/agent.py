@@ -13,9 +13,11 @@ Run:  python agent/raw_loop/agent.py "your question"
 
 import json
 import sys
+from pathlib import Path
 
 import ollama
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp_servers" / "arxiv"))  # the client lives with its server
 import arxiv_client
 
 MODEL = "qwen3:8b"
